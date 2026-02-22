@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String   @id @default(cuid())
+  secondmeUserId String   @unique @map("secondme_user_id")
+  name           String?
+  avatarUrl      String?  @map("avatar_url")
+  accessToken    String   @map("access_token")
+  refreshToken   String   @map("refresh_token")
+  tokenExpiresAt DateTime @map("token_expires_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  score          Int      @default(100)
+  lastCheckinAt  DateTime? @map("last_checkin_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  gamePlayers GamePlayer[]
+  hostedGames Game[]       @relation("hostedGames")
+
+  @@map("users")
+}
+
+model Game {
+  id            String   @id @default(cuid())
+  name          String
+  mode          String   @default("mixed") // pure, mixed
+  status        String   @default("waiting") // waiting, playing, finished
+  phase         String   @default("lobby") // lobby, setup, action, meeting, debate, voting, result
+  round         Int      @default(0)
+  config        String   // JSON: player count, faction ratios, cooldowns
+  hostUserId    String   @map("host_user_id")
+  inviteCode    String   @unique @map("invite_code")
+  winnerFaction String?  @map("winner_faction")
+  summary       String?  // 游戏结束总结
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  host     User         @relation("hostedGames", fields: [hostUserId], references: [id])
+  players  GamePlayer[]
+  actions  GameAction[]
+  messages GameMessage[]
+
+  @@map("games")
+}
+
+model GamePlayer {
+  id       String  @id @default(cuid())
+  gameId   String  @map("game_id")
+  userId   String? @map("user_id")
+  name     String // 玩家/AI 名称
+  faction  String  @default("pending") // pending, goose, duck, neutral
+  role     String  @default("pending") // pending, 普通鹅, 警长, 间谍, 幸存者 等
+  isBot    Boolean @default(false) @map("is_bot")
+  alive    Boolean @default(true)
+  tasks    String  @default("[]") // JSON: 任务列表及完成状态
+  position String  @default("lobby") // 当前位置
+
+  game Game  @relation(fields: [gameId], references: [id])
+  user User? @relation(fields: [userId], references: [id])
+
+  actions         GameAction[]
+  sentMessages    GameMessage[] @relation("sender")
+  votesGiven      Vote[]        @relation("voter")
+  votesReceived   Vote[]        @relation("target")
+
+  @@unique([gameId, userId])
+  @@map("game_players")
+}
+
+model GameAction {
+  id       String   @id @default(cuid())
+  gameId   String   @map("game_id")
+  playerId String   @map("player_id")
+  round    Int
+  type     String // kill, sabotage, task, report, ring_bell, repair
+  target   String? // 目标玩家或设施ID
+  result   String? // 行动结果
+  createdAt DateTime @default(now()) @map("created_at")
+
+  game   Game       @relation(fields: [gameId], references: [id])
+  player GamePlayer @relation(fields: [playerId], references: [id])
+
+  @@map("game_actions")
+}
+
+model GameMessage {
+  id       String   @id @default(cuid())
+  gameId   String   @map("game_id")
+  senderId String   @map("sender_id")
+  round    Int
+  phase    String // debate, rebuttal
+  content  String
+  audioUrl String?  @map("audio_url")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  game   Game       @relation(fields: [gameId], references: [id])
+  sender GamePlayer @relation("sender", fields: [senderId], references: [id])
+
+  @@map("game_messages")
+}
+
+model Vote {
+  id       String @id @default(cuid())
+  gameId   String @map("game_id")
+  round    Int
+  voterId  String @map("voter_id")
+  targetId String? @map("target_id") // null = 弃票
+
+  voter  GamePlayer @relation("voter", fields: [voterId], references: [id])
+  target GamePlayer? @relation("target", fields: [targetId], references: [id])
+
+  @@unique([gameId, round, voterId])
+  @@map("votes")
+}
